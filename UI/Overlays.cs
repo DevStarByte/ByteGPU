@@ -198,7 +198,8 @@ public static class Overlays
     [
         ("Pin to pin", "Drag to connect a wire"),
         ("Ctrl + drop on a pin", "Connect and keep the wire for more pins"),
-        ("Click input", "Flip it between 0 and 1"),
+        ("Click input", "Flip it between 0 and 1, or count a bus up"),
+        ("Ctrl + click input", "Count a bus down"),
         ("Right-click", "Remove a part or wire"),
         ("Drag empty space", "Select parts (Shift adds to the selection)"),
         ("Right-drag", "Pan the board"),
@@ -390,7 +391,7 @@ public static class Overlays
             Title(Loc.T("New chip")),
             Body(Loc.T("Name your part and list its pins. You'll build what's inside on the next screen.")),
             Labeled("Name", Loc.F("Up to {0} characters. It's shown on the part.", Workshop.MaxNameLength), name),
-            Labeled("Inputs", Loc.F("Pin names separated by commas, up to {0}.", Workshop.MaxPins), inputs),
+            Labeled("Inputs", Loc.F("Pin names separated by commas, up to {0}. Write A:4 for a 4-bit bus.", Workshop.MaxPins), inputs),
             Labeled("Outputs", null, outputs),
             error,
             new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { cancelButton, createButton } });
@@ -483,8 +484,8 @@ public static class Overlays
             Spacing = 4,
             Children =
             {
-                Body(Loc.F("Inputs: {0}", string.Join(", ", chip.Inputs))),
-                Body(Loc.F("Outputs: {0}", string.Join(", ", chip.Outputs))),
+                Body(Loc.F("Inputs: {0}", string.Join(", ", Workshop.PinLabels(chip.Inputs, chip.InputWidths)))),
+                Body(Loc.F("Outputs: {0}", string.Join(", ", Workshop.PinLabels(chip.Outputs, chip.OutputWidths)))),
             },
         };
         if (chip.Uses.Count > 0) pins.Children.Add(Body(Loc.F("Built from: {0}", string.Join(", ", chip.Uses))));
@@ -536,14 +537,14 @@ public static class Overlays
             int pass = Enumerable.Range(0, seq.Ticks).Count(t => got[t].AsSpan().SequenceEqual(seq.Expected[t]));
             lines.Add(pass == seq.Ticks ? Loc.F("All {0} ticks pass", seq.Ticks) : Loc.F("{0} of {1} ticks pass", pass, seq.Ticks));
             var wave = new WaveformView();
-            wave.Set(level.Inputs, level.Outputs, seq.Inputs, seq.Expected, got);
+            wave.Set(level, seq.Inputs, seq.Expected, got);
             wave.Revealed = seq.Ticks;
             view = wave;
         }
         else
         {
             var ev = new Evaluator(board, level);
-            var rows = level.Spec is not null ? level.TestRows() : Evaluator.AllRows(level.Inputs.Length);
+            var rows = level.Spec is not null ? level.TestRows() : Evaluator.ShownRows(level.InputBits);
             int total = rows.Length;
             var got = rows.Select(r => ev.Run(r)).ToArray();
             if (level.Spec is { } spec)
@@ -556,7 +557,7 @@ public static class Overlays
                 else
                 {
                     var table = new TruthTable();
-                    table.Set(level.Inputs, level.Outputs, rows, want, got);
+                    table.Set(level, rows, want, got);
                     table.Revealed = total;
                     view = table;
                 }
@@ -564,7 +565,7 @@ public static class Overlays
             else
             {
                 var table = new TruthTable();
-                table.Set(level.Inputs, level.Outputs, rows, null, got);
+                table.Set(level, rows, null, got);
                 view = table;
             }
         }

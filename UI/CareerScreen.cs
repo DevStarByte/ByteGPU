@@ -310,7 +310,7 @@ public sealed class CareerScreen : UserControl
         var cost = GameScreen.Mono($"{chip.Cost} cr");
         cost.FontSize = 13;
         cost.Foreground = Tokens.CustomPart;
-        var bottom = GameScreen.Row(cost, GameScreen.Meta(string.Join(" ", chip.Inputs.Take(4)) + (chip.Inputs.Length > 4 ? " …" : "")));
+        var bottom = GameScreen.Row(cost, GameScreen.Meta(string.Join(" ", Workshop.PinLabels(chip.Inputs, chip.InputWidths).Take(4)) + (chip.Inputs.Length > 4 ? " …" : "")));
         bottom.VerticalAlignment = VerticalAlignment.Bottom;
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         layout.Children.Add(top);

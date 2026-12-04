@@ -43,7 +43,9 @@ static partial class De_
         ["Ctrl + drop on a pin"] = "Strg + auf Pin loslassen",
         ["Connect and keep the wire for more pins"] = "Verbinden und die Leitung für weitere Pins behalten",
         ["Click input"] = "Eingang anklicken",
-        ["Flip it between 0 and 1"] = "Zwischen 0 und 1 umschalten",
+        ["Flip it between 0 and 1, or count a bus up"] = "Zwischen 0 und 1 umschalten oder einen Bus hochzählen",
+        ["Ctrl + click input"] = "Strg + Klick auf Eingang",
+        ["Count a bus down"] = "Einen Bus herunterzählen",
         ["Right-click"] = "Rechtsklick",
         ["Remove a part or wire"] = "Bauteil oder Leitung entfernen",
         ["Drag empty space"] = "Auf freier Fläche ziehen",
@@ -115,7 +117,6 @@ static partial class De_
         ["Name"] = "Name",
         ["Up to {0} characters. It's shown on the part."] = "Bis zu {0} Zeichen. Er steht auf dem Bauteil.",
         ["Inputs"] = "Eingänge",
-        ["Pin names separated by commas, up to {0}."] = "Pin-Namen durch Kommas getrennt, bis zu {0}.",
         ["Outputs"] = "Ausgänge",
 
         // ---------- chip actions / delete ----------
@@ -264,5 +265,18 @@ static partial class De_
         ["Your best: {0} parts"] = "Dein Bestwert: {0} Bauteile",
         ["Solved with nothing but NAND gates"] = "Nur mit NAND-Gattern gelöst",
         ["Parts cost {0} cr"] = "Bauteile kosten {0} cr",
+
+        // ---------- Buses (shared with ByteCPU) ----------
+        ["Different widths"] = "Unterschiedliche Breiten",
+        ["That output carries {0} bits and the input takes {1}. A bus only connects to a bus of the same width: use SPLIT4 to get at its wires, or JOIN4 to make wires into a bus."] =
+            "Dieser Ausgang trägt {0} Bits, der Eingang nimmt {1}. Ein Bus verbindet sich nur mit einem Bus derselben Breite: Mit SPLIT4 kommst du an seine Leitungen, mit JOIN4 machst du aus Leitungen einen Bus.",
+        ["Pin names separated by commas, up to {0}. Write A:4 for a 4-bit bus."] = "Pin-Namen durch Kommas getrennt, bis zu {0}. Schreib A:4 für einen 4-Bit-Bus.",
+        ["A bus pin carries 1 to {0} bits, like A:4."] = "Ein Bus-Pin trägt 1 bis {0} Bits, zum Beispiel A:4.",
+        ["A chip can have at most {0} input bits in all."] = "Ein Chip kann insgesamt höchstens {0} Eingangsbits haben.",
+        ["A chip can have at most {0} output bits in all."] = "Ein Chip kann insgesamt höchstens {0} Ausgangsbits haben.",
+        ["Splits a 4-bit bus into its four wires: B0 is the low bit (worth 1), B3 the high bit (worth 8)."] =
+            "Teilt einen 4-Bit-Bus in seine vier Leitungen auf: B0 ist das niedrigste Bit (zählt 1), B3 das höchste (zählt 8).",
+        ["Joins four wires into a 4-bit bus: B0 is the low bit (worth 1), B3 the high bit (worth 8)."] =
+            "Bündelt vier Leitungen zu einem 4-Bit-Bus: B0 ist das niedrigste Bit (zählt 1), B3 das höchste (zählt 8).",
     };
 }

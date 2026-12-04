@@ -15,16 +15,24 @@ public sealed class TruthTable : Control
     const double RowH = 20, HeaderH = 40, Pad = 10;
 
     string[] inputs = [], outputs = [];
+    int[]? inWidths, outWidths;
     bool[][] ins = [], want = [], got = [];
     bool[]? liveInputs;
     /// <summary>No spec to compare against (chip workshop): just inputs and what the board outputs.</summary>
     bool resultsOnly;
 
+    /// <summary>A level's table: its terminals (bus terminals show their value as a number) and rows of flat bits.</summary>
+    public void Set(Level level, bool[][] inRows, bool[][]? wanted, bool[][] actual) =>
+        Set(level.Inputs, level.Outputs, inRows, wanted, actual, level.InputWidths, level.OutputWidths);
+
     /// <param name="wanted">Expected outputs, or null to show results only.</param>
-    public void Set(string[] inputNames, string[] outputNames, bool[][] inRows, bool[][]? wanted, bool[][] actual)
+    public void Set(string[] inputNames, string[] outputNames, bool[][] inRows, bool[][]? wanted, bool[][] actual,
+        int[]? inputWidths = null, int[]? outputWidths = null)
     {
         inputs = inputNames;
         outputs = outputNames;
+        inWidths = inputWidths;
+        outWidths = outputWidths;
         ins = inRows;
         resultsOnly = wanted is null;
         want = wanted ?? actual;
@@ -68,18 +76,25 @@ public sealed class TruthTable : Control
     static FormattedText Ui(string s, IBrush b) =>
         new(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, UiFace, 11, b);
 
-    static double ColW(string name) => Math.Max(22, name.Length * 6.9 + 12);
+    /// <summary>A column fits its name, and a bus column the widest number it can hold.</summary>
+    static double ColW(string name, int width = 1) =>
+        Math.Max(22, Math.Max(name.Length, width == 1 ? 1 : Bits.Mask(width).ToString(CultureInfo.InvariantCulture).Length) * 6.9 + 12);
+
+    static double Cols(string[] names, int[]? widths) => names.Select((n, i) => ColW(n, widths?[i] ?? 1)).Sum();
 
     const double Gap = 18, MarkW = 24;
 
     /// <summary>Width the table needs at full size.</summary>
-    public static double NaturalWidth(string[] inputs, string[] outputs, bool resultsOnly = false) =>
+    public static double NaturalWidth(string[] inputs, string[] outputs, bool resultsOnly = false, int[]? inWidths = null, int[]? outWidths = null) =>
         resultsOnly
-            ? Pad + inputs.Sum(ColW) + Gap + outputs.Sum(ColW) + Pad
-            : Pad + inputs.Sum(ColW) + Gap + 2 * outputs.Sum(ColW) + Gap + MarkW;
+            ? Pad + Cols(inputs, inWidths) + Gap + Cols(outputs, outWidths) + Pad
+            : Pad + Cols(inputs, inWidths) + Gap + 2 * Cols(outputs, outWidths) + Gap + MarkW;
+
+    public static double NaturalWidth(Level level, bool resultsOnly = false) =>
+        NaturalWidth(level.Inputs, level.Outputs, resultsOnly, level.InputWidths, level.OutputWidths);
 
     /// <summary>Shrink factor when the table is wider than the space it gets.</summary>
-    double Fit(double width) => Math.Min(1, width / NaturalWidth(inputs, outputs, resultsOnly));
+    double Fit(double width) => Math.Min(1, width / NaturalWidth(inputs, outputs, resultsOnly, inWidths, outWidths));
 
     protected override Size MeasureOverride(Size available)
     {
@@ -96,12 +111,12 @@ public sealed class TruthTable : Control
         using var _ = ctx.PushTransform(Matrix.CreateScale(fit, fit));
         double width = Bounds.Width / fit;
 
-        (string Label, string[] Names, Col Kind)[] groups = resultsOnly
-            ? [("Inputs", inputs, Col.In), ("Outputs", outputs, Col.Got)]
-            : [("Inputs", inputs, Col.In), ("Wanted", outputs, Col.Want), ("Yours", outputs, Col.Got)];
+        (string Label, string[] Names, int[]? Widths, Col Kind)[] groups = resultsOnly
+            ? [("Inputs", inputs, inWidths, Col.In), ("Outputs", outputs, outWidths, Col.Got)]
+            : [("Inputs", inputs, inWidths, Col.In), ("Wanted", outputs, outWidths, Col.Want), ("Yours", outputs, outWidths, Col.Got)];
 
-        // Lay out the columns group by group.
-        var cols = new List<(double X, Col Kind, int Index)>();
+        // Lay out the columns group by group. Each column is a terminal: its bits start at Offset.
+        var cols = new List<(double X, Col Kind, int Offset, int Width)>();
         var groupStarts = new List<double>();
         double x = Pad;
         foreach (var g in groups)
@@ -109,11 +124,14 @@ public sealed class TruthTable : Control
             if (groupStarts.Count > 0) x += Gap;
             groupStarts.Add(x);
             ctx.DrawText(Ui(Loc.T(g.Label), Tokens.TextMuted), new Point(x, 2));
+            int offset = 0;
             for (int i = 0; i < g.Names.Length; i++)
             {
+                int w = g.Widths?[i] ?? 1;
                 ctx.DrawText(Mono(g.Names[i], Tokens.TextSecondary, 11), new Point(x, 18));
-                cols.Add((x, g.Kind, i));
-                x += ColW(g.Names[i]);
+                cols.Add((x, g.Kind, offset, w));
+                x += ColW(g.Names[i], w);
+                offset += w;
             }
         }
         double markX = x + 6;
@@ -136,17 +154,19 @@ public sealed class TruthTable : Control
             }
             else if (!pass) ctx.FillRectangle(Tokens.DangerMuted, row);
 
-            foreach (var (cx, kind, i) in cols)
+            foreach (var (cx, kind, offset, w) in cols)
             {
-                bool value = kind switch { Col.In => ins[r][i], Col.Want => want[r][i], _ => got[r][i] };
+                ulong value = Bits.Get(kind switch { Col.In => ins[r], Col.Want => want[r], _ => got[r] }, offset, w);
                 bool isGot = kind == Col.Got;
                 if (isGot && !shown)
                 {
                     ctx.DrawText(Mono("·", Tokens.TextFaint), new Point(cx, y + 2));
                     continue;
                 }
-                IBrush b = isGot && !pass ? Tokens.Danger : value ? Tokens.Accent : Tokens.TextFaint;
-                ctx.DrawText(Mono(value ? "1" : "0", b), new Point(cx, y + 2));
+                // A failing row marks only the outputs that are wrong.
+                bool wrong = isGot && !pass && Bits.Get(want[r], offset, w) != value;
+                IBrush b = wrong ? Tokens.Danger : value != 0 ? Tokens.Accent : Tokens.TextFaint;
+                ctx.DrawText(Mono(value.ToString(CultureInfo.InvariantCulture), b), new Point(cx, y + 2));
             }
             if (shown && !resultsOnly)
                 ctx.DrawText(Mono(pass ? "✓" : "✗", pass ? Tokens.Accent : Tokens.Danger), new Point(markX, y + 2));

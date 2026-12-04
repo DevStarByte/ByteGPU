@@ -210,6 +210,8 @@ public sealed class GameScreen : UserControl
             UpdateMuteButton();
         };
         canvas.InputsChanged += UpdateLiveMarkers;
+        canvas.WidthMismatch += (from, to) => ShowResult(false, Loc.T("Different widths"),
+            Loc.F("That output carries {0} bits and the input takes {1}. A bus only connects to a bus of the same width: use SPLIT4 to get at its wires, or JOIN4 to make wires into a bus.", from, to));
         canvas.InputsChanged += () =>
         {
             if (!running) userToggles++;
@@ -1106,7 +1108,7 @@ public sealed class GameScreen : UserControl
 
         // Widen the inspector so wide truth tables (long pin names) fit.
         bool workshop = level.Kind == LevelKind.Workshop;
-        double tableWidth = level.Screen ? 0 : TruthTable.NaturalWidth(level.Inputs, level.Outputs, workshop || level.IsSandbox) + 58;
+        double tableWidth = level.Screen ? 0 : TruthTable.NaturalWidth(level, workshop || level.IsSandbox) + 58;
         inspectorColumn.Width = new GridLength(Math.Clamp(tableWidth, 360, 540));
 
         coach = save.Completed.Contains(level.Id) ? null : Coaching.For(level.Id);
@@ -1344,7 +1346,7 @@ public sealed class GameScreen : UserControl
 
         // Truth table for logic without memory, while it stays small (up to 8 rows).
         int n = spec.Inputs.Length;
-        if (!spec.IsStateful && n <= 3)
+        if (!spec.IsStateful && n <= 3 && spec.InWidths is null && spec.OutWidths is null)
         {
             var cols = spec.Inputs.Concat(spec.Outputs).ToArray();
             var grid = new Grid { Margin = new Thickness(0, 2, 0, 0) };
@@ -1382,8 +1384,8 @@ public sealed class GameScreen : UserControl
         var pins = new TextBlock
         {
             Text = showCost
-                ? Loc.F("{0} in, {1} out. Costs {2} cr per part.", string.Join(", ", spec.Inputs), string.Join(", ", spec.Outputs), spec.Cost)
-                : Loc.F("{0} in, {1} out", string.Join(", ", spec.Inputs), string.Join(", ", spec.Outputs)),
+                ? Loc.F("{0} in, {1} out. Costs {2} cr per part.", string.Join(", ", Workshop.PinLabels(spec.Inputs, spec.InWidths)), string.Join(", ", Workshop.PinLabels(spec.Outputs, spec.OutWidths)), spec.Cost)
+                : Loc.F("{0} in, {1} out", string.Join(", ", Workshop.PinLabels(spec.Inputs, spec.InWidths)), string.Join(", ", Workshop.PinLabels(spec.Outputs, spec.OutWidths))),
             TextWrapping = TextWrapping.Wrap, Foreground = Tokens.TextMuted,
         };
         panel.Children.Add(pins);
@@ -1437,12 +1439,11 @@ public sealed class GameScreen : UserControl
             if (current.Kind == LevelKind.Workshop || current.IsSandbox)
             {
                 // Workshop and sandbox show what the board does right now, for every input combination.
-                int n = current.Inputs.Length;
                 // With memory on the board, the table shows what happens for what's stored right now.
                 var ev = new Evaluator(canvas.Circuit, current, canvas.State);
-                var rows = Evaluator.AllRows(n);
+                var rows = Evaluator.ShownRows(current.InputBits);
                 var outs = rows.Select(r => ev.Run(r)).ToArray();
-                table.Set(current.Inputs, current.Outputs, rows, null, outs);
+                table.Set(current, rows, null, outs);
                 tableMeta.Text = ev.HasCycle ? Loc.T("loop!") : canvas.HasMemory ? Loc.F("memory at tick {0}", canvas.TickCount) : Loc.F("{0} rows", rows.Length);
                 UpdateLiveMarkers();
             }
@@ -1464,7 +1465,7 @@ public sealed class GameScreen : UserControl
         int passed = seqGot is null ? 0 : Enumerable.Range(0, revealed).Count(t => seq.Expected[t].AsSpan().SequenceEqual(seqGot[t]));
         readPass.Text = revealed == 0 ? Loc.T("not run") : $"{passed}/{revealed}";
         waveMeta.Text = revealed == 0 ? Loc.F("{0} ticks, not run yet", seq.Ticks) : Loc.F("{0}/{1} ticks", passed, revealed);
-        wave.Set(current.Inputs, current.Outputs, seq.Inputs, seq.Expected, seqGot);
+        wave.Set(current, seq.Inputs, seq.Expected, seqGot);
         wave.Revealed = revealed;
         canvas.ShowWanted = false;
     }
@@ -1489,7 +1490,7 @@ public sealed class GameScreen : UserControl
         }
         else
         {
-            table.Set(current.Inputs, current.Outputs, run.Inputs, run.Expected, run.Got);
+            table.Set(current, run.Inputs, run.Expected, run.Got);
             table.Revealed = revealed;
             tableMeta.Text = revealed == 0 ? Loc.T("not run yet") : Loc.F("{0}/{1} cases", passed, revealed);
         }
@@ -1552,10 +1553,10 @@ public sealed class GameScreen : UserControl
         StopClock();
         canvas.DebugStep = null;
         int id = ++runId;
-        int n = current.Inputs.Length, total = 1 << n;
         var before = canvas.LiveInputs.ToArray();
         var ev = new Evaluator(canvas.Circuit, current, canvas.State);
-        var rows = Evaluator.AllRows(n);
+        var rows = Evaluator.ShownRows(current.InputBits);
+        int total = rows.Length;
         var outs = rows.Select(r => ev.Run(r)).ToArray();
         bool loop = ev.HasCycle;
         int Step() => save.Settings.RunSpeed switch
@@ -1570,7 +1571,7 @@ public sealed class GameScreen : UserControl
         canvas.PlacingType = null;
         ShowResult(true, Loc.T("Running all inputs"), Loc.F("Feeding all {0} input combinations through your circuit.", total));
         // Fill the table from this run's results, so the table and the summary always agree.
-        table.Set(current.Inputs, current.Outputs, rows, null, outs);
+        table.Set(current, rows, null, outs);
         tableMeta.Text = Loc.F("{0} rows", total);
         table.ResultsUpTo = 0;
         int batch = Math.Max(1, (int)Math.Ceiling(total / 80.0));
@@ -1670,12 +1671,23 @@ public sealed class GameScreen : UserControl
                 current.Screen
                     ? Loc.T("Mismatched pixels are outlined in red. The board now shows the first one:")
                     : Loc.T("The board now shows the first failing case:"),
-                Loc.F("{0}\nwanted  {1}\nyours   {2}", Fmt(current.Inputs, run.Inputs[r]), Fmt(current.Outputs, run.Expected[r]), Fmt(current.Outputs, run.Got[r])));
+                Loc.F("{0}\nwanted  {1}\nyours   {2}", Fmt(current.Inputs, current.InputWidths, run.Inputs[r]), Fmt(current.Outputs, current.OutputWidths, run.Expected[r]), Fmt(current.Outputs, current.OutputWidths, run.Got[r])));
         });
         ApplyReveal(run);
     }
 
-    static string Fmt(string[] names, bool[] v) => string.Join("  ", names.Select((nm, k) => $"{nm}={(v[k] ? 1 : 0)}"));
+    /// <summary>Terminal values for a failure message: "A=5  CIN=1", one number per terminal.</summary>
+    static string Fmt(string[] names, int[]? widths, bool[] v)
+    {
+        int offset = 0;
+        return string.Join("  ", names.Select((nm, k) =>
+        {
+            int w = widths?[k] ?? 1;
+            var value = Bits.Get(v, offset, w);
+            offset += w;
+            return $"{nm}={value}";
+        }));
+    }
 
     /// <summary>
     /// Clocked test: memory starts at zero, then each tick feeds that tick's inputs, reads the outputs
@@ -1738,7 +1750,7 @@ public sealed class GameScreen : UserControl
             Restore();
             ShowResult(false, Loc.F("{0} of {1} ticks match", passed, total),
                 Loc.T("Wrong ticks are marked red in the timing diagram. The first one:"),
-                Loc.F("tick {0}: {1}\nwanted  {2}\nyours   {3}", t, Fmt(current.Inputs, seq.Inputs[t]), Fmt(current.Outputs, seq.Expected[t]), Fmt(current.Outputs, seqGot[t])));
+                Loc.F("tick {0}: {1}\nwanted  {2}\nyours   {3}", t, Fmt(current.Inputs, current.InputWidths, seq.Inputs[t]), Fmt(current.Outputs, current.OutputWidths, seq.Expected[t]), Fmt(current.Outputs, current.OutputWidths, seqGot[t])));
         });
         ApplySequenceReveal();
     }

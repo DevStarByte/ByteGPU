@@ -16,16 +16,16 @@ public sealed class Evaluator
     const int MaxPasses = 64;
 
     readonly CircuitData circuit;
+    readonly Level level;
     readonly Dictionary<int, Node> byId;
     readonly Dictionary<(int node, int pin), (int node, int pin)> source = [];
-    readonly Dictionary<int, bool[]> memo = [];
+    readonly Dictionary<int, ulong[]> memo = [];
     readonly HashSet<int> visiting = [];
-    readonly int outputCount;
     readonly IReadOnlyDictionary<int, int> state;
     /// <summary>What every gate in a loop held when this evaluation started.</summary>
-    readonly Dictionary<int, bool[]> held = [];
+    readonly Dictionary<int, ulong[]> held = [];
     /// <summary>The previous pass's outputs, read where a loop closes on itself.</summary>
-    Dictionary<int, bool[]> previous = [];
+    Dictionary<int, ulong[]> previous = [];
     bool[] inputs = [];
     bool clock, loopHit;
 
@@ -35,14 +35,17 @@ public sealed class Evaluator
     public bool LoopsAllowed { get; }
     /// <summary>The board has a loop through plain gates (after <see cref="Run"/>).</summary>
     public bool HasLoops { get; private set; }
-    /// <summary>Output pin values of every evaluated node (after <see cref="Run"/>).</summary>
-    public IReadOnlyDictionary<int, bool[]> Values => memo;
+    /// <summary>
+    /// Output pin values of every evaluated node (after <see cref="Run"/>): one number per pin, holding all
+    /// of a bus pin's bits.
+    /// </summary>
+    public IReadOnlyDictionary<int, ulong[]> Values => memo;
 
     public Evaluator(CircuitData circuit, Level level, IReadOnlyDictionary<int, int>? state = null)
     {
         this.circuit = circuit;
+        this.level = level;
         this.state = state ?? new Dictionary<int, int>();
-        outputCount = level.Outputs.Length;
         LoopsAllowed = level.IsSequential || level.IsSandbox;
         byId = circuit.Nodes.ToDictionary(n => n.Id);
         foreach (var w in circuit.Wires)
@@ -51,14 +54,15 @@ public sealed class Evaluator
         if (LoopsAllowed)
             foreach (var n in circuit.Nodes)
                 if (IsGate(n) && this.state.TryGetValue(n.Id, out var bits))
-                    held[n.Id] = Unpack(bits, Library.OutCount(n));
+                    held[n.Id] = Split(Unpack(bits, Library.Chips[n.Type].OutBits), Library.Chips[n.Type], output: true);
     }
 
+    /// <summary>Runs the board for one set of input bits (flat, see <see cref="Level.InputBits"/>) and returns the output bits.</summary>
     public bool[] Run(bool[] inputValues, bool evaluateAll = false)
     {
         inputs = inputValues;
         clock = false;
-        previous = new Dictionary<int, bool[]>(held);
+        previous = new Dictionary<int, ulong[]>(held);
         HasLoops = false;
         return Settle(evaluateAll);
     }
@@ -70,10 +74,10 @@ public sealed class Evaluator
         {
             memo.Clear();
             loopHit = false;
-            var result = new bool[outputCount];
+            var result = new bool[level.OutputBits];
             foreach (var n in circuit.Nodes)
-                if (n.Type == "OUT" && n.Index < outputCount)
-                    result[n.Index] = InputValue(n.Id, 0);
+                if (n.Type == "OUT" && n.Index < level.Outputs.Length)
+                    Bits.Set(result, level.OutOffset(n.Index), level.OutWidth(n.Index), InputValue(n.Id, 0));
             if (evaluateAll || LoopsAllowed)
                 foreach (var n in circuit.Nodes)
                     if (n.Type != "OUT") Outputs(n.Id);
@@ -92,7 +96,7 @@ public sealed class Evaluator
                 HasCycle = true; // it keeps flipping, like a NOT wired to itself
                 return result;
             }
-            previous = new Dictionary<int, bool[]>(memo);
+            previous = new Dictionary<int, ulong[]>(memo);
         }
     }
 
@@ -102,15 +106,54 @@ public sealed class Evaluator
         {
             var p = previous.TryGetValue(id, out var x) ? x : null;
             for (int i = 0; i < v.Length; i++)
-                if (v[i] != (p is not null && i < p.Length && p[i])) return false;
+                if (v[i] != (p is not null && i < p.Length ? p[i] : 0)) return false;
         }
         return true;
     }
 
-    public bool InputValue(int nodeId, int pin) =>
-        source.TryGetValue((nodeId, pin), out var s) && Outputs(s.node) is var o && s.pin < o.Length && o[s.pin];
+    /// <summary>How many bits a pin carries: an IN terminal's output, an OUT terminal's input, or a chip pin.</summary>
+    public static int PinWidth(Node n, int pin, bool output, Level level) => n.Type switch
+    {
+        "IN" => n.Index < level.Inputs.Length ? level.InWidth(n.Index) : 1,
+        "OUT" => n.Index < level.Outputs.Length ? level.OutWidth(n.Index) : 1,
+        _ when Library.Chips.TryGetValue(n.Type, out var spec) => output ? spec.OutWidth(pin) : spec.InWidth(pin),
+        _ => 1,
+    };
 
-    bool[] Outputs(int id)
+    /// <summary>The value arriving at an input pin (all its bits), 0 when nothing is wired to it.</summary>
+    public ulong InputValue(int nodeId, int pin) =>
+        source.TryGetValue((nodeId, pin), out var s) && Outputs(s.node) is var o && s.pin < o.Length
+            ? o[s.pin] & Bits.Mask(PinWidth(byId[nodeId], pin, false, level))
+            : 0;
+
+    /// <summary>A chip's inputs as flat bits, reading only the pins in <paramref name="pins"/> (all when null).</summary>
+    bool[] ReadInputs(int id, ChipSpec spec, IEnumerable<int>? pins = null)
+    {
+        var ins = new bool[spec.InBits];
+        foreach (int p in pins ?? Enumerable.Range(0, spec.Inputs.Length))
+            Bits.Set(ins, spec.InOffset(p), spec.InWidth(p), InputValue(id, p));
+        return ins;
+    }
+
+    /// <summary>Flat output bits grouped into one number per pin.</summary>
+    static ulong[] Split(bool[] flat, ChipSpec spec, bool output)
+    {
+        int count = output ? spec.Outputs.Length : spec.Inputs.Length;
+        var v = new ulong[count];
+        for (int p = 0; p < count; p++)
+            v[p] = output ? Bits.Get(flat, spec.OutOffset(p), spec.OutWidth(p)) : Bits.Get(flat, spec.InOffset(p), spec.InWidth(p));
+        return v;
+    }
+
+    /// <summary>Per-pin output values back to flat bits.</summary>
+    static bool[] Join(ulong[] pins, ChipSpec spec)
+    {
+        var flat = new bool[spec.OutBits];
+        for (int p = 0; p < pins.Length && p < spec.Outputs.Length; p++) Bits.Set(flat, spec.OutOffset(p), spec.OutWidth(p), pins[p]);
+        return flat;
+    }
+
+    ulong[] Outputs(int id)
     {
         if (memo.TryGetValue(id, out var cached)) return cached;
         var node = byId[id];
@@ -118,16 +161,16 @@ public sealed class Evaluator
         {
             // The trace loops back here: use what this part showed on the previous pass.
             loopHit = true;
-            return previous.TryGetValue(id, out var p) ? p : new bool[Library.OutCount(node)];
+            return previous.TryGetValue(id, out var p) ? p : new ulong[Library.OutCount(node)];
         }
 
-        bool[] outs;
+        ulong[] outs;
         if (node.Type == "IN")
-            outs = [node.Index < inputs.Length && inputs[node.Index]];
+            outs = node.Index < level.Inputs.Length ? [Bits.Get(inputs, level.InOffset(node.Index), level.InWidth(node.Index))] : [0];
         else if (node.Type == "OUT")
             outs = [];
         else if (node.Type == "CLK")
-            outs = [clock];
+            outs = [clock ? 1UL : 0];
         else if (Library.Chips[node.Type] is { IsStateful: true } mem)
         {
             int bits = state.TryGetValue(id, out var v) ? v : 0;
@@ -135,23 +178,20 @@ public sealed class Evaluator
             {
                 // A custom chip with memory: only the inputs that reach its outputs right away are read now,
                 // so a loop through its memory is allowed, just like a loop through a REG.
-                var ins = new bool[mem.Inputs.Length];
-                foreach (int i in mem.DirectInputs) ins[i] = InputValue(id, i);
-                outs = eval(ins, bits);
+                var direct = Enumerable.Range(0, mem.Inputs.Length)
+                    .Where(p => mem.DirectInputs.Any(b => b >= mem.InOffset(p) && b < mem.InOffset(p) + mem.InWidth(p)));
+                outs = Split(eval(ReadInputs(id, mem, direct), bits), mem, output: true);
             }
             else
             {
                 // A memory part shows what it stored on the last tick; it doesn't look at its inputs now.
-                outs = new bool[mem.Outputs.Length];
-                for (int i = 0; i < outs.Length; i++) outs[i] = ((bits >> i) & 1) == 1;
+                outs = Split(Unpack(bits, mem.OutBits), mem, output: true);
             }
         }
         else
         {
             var spec = Library.Chips[node.Type];
-            var ins = new bool[spec.Inputs.Length];
-            for (int i = 0; i < ins.Length; i++) ins[i] = InputValue(id, i);
-            outs = spec.Eval(ins);
+            outs = Split(spec.Eval(ReadInputs(id, spec)), spec, output: true);
         }
 
         visiting.Remove(id);
@@ -170,20 +210,18 @@ public sealed class Evaluator
         foreach (var n in circuit.Nodes)
         {
             if (n.IsIO || !Library.Chips.TryGetValue(n.Type, out var spec) || !spec.IsStateful) continue;
-            var ins = new bool[spec.Inputs.Length];
-            for (int i = 0; i < ins.Length; i++) ins[i] = InputValue(n.Id, i);
-            next[n.Id] = spec.Next!(ins, state.TryGetValue(n.Id, out var v) ? v : 0) & ((1 << spec.StateBits) - 1);
+            next[n.Id] = spec.Next!(ReadInputs(n.Id, spec), state.TryGetValue(n.Id, out var v) ? v : 0) & ((1 << spec.StateBits) - 1);
         }
         if (LoopsAllowed && HasLoops && !HasCycle)
         {
-            previous = new Dictionary<int, bool[]>(memo);
+            previous = new Dictionary<int, ulong[]>(memo);
             clock = true;
             Settle(false);
-            previous = new Dictionary<int, bool[]>(memo);
+            previous = new Dictionary<int, ulong[]>(memo);
             clock = false;
             Settle(false);
             foreach (var (id, v) in memo)
-                if (IsGate(byId[id])) next[id] = Pack(v);
+                if (IsGate(byId[id])) next[id] = Pack(Join(v, Library.Chips[byId[id].Type]));
         }
         return next;
     }
@@ -197,7 +235,7 @@ public sealed class Evaluator
         var now = new Dictionary<int, int>(state);
         if (LoopsAllowed && HasLoops && !HasCycle)
             foreach (var (id, v) in memo)
-                if (IsGate(byId[id])) now[id] = Pack(v);
+                if (IsGate(byId[id])) now[id] = Pack(Join(v, Library.Chips[byId[id].Type]));
         return now;
     }
 
@@ -208,14 +246,14 @@ public sealed class Evaluator
     static int Pack(bool[] v)
     {
         int bits = 0;
-        for (int i = 0; i < v.Length; i++) if (v[i]) bits |= 1 << i;
+        for (int i = 0; i < v.Length && i < 32; i++) if (v[i]) bits |= 1 << i;
         return bits;
     }
 
     static bool[] Unpack(int bits, int count)
     {
         var v = new bool[count];
-        for (int i = 0; i < count; i++) v[i] = ((bits >> i) & 1) == 1;
+        for (int i = 0; i < count && i < 32; i++) v[i] = ((bits >> i) & 1) == 1;
         return v;
     }
 
@@ -225,6 +263,17 @@ public sealed class Evaluator
         var v = new bool[inputCount];
         for (int i = 0; i < inputCount; i++) v[i] = ((row >> i) & 1) == 1;
         return v;
+    }
+
+    /// <summary>
+    /// Rows to show for a board without tests (sandbox, workshop): every combination while there are at most
+    /// 256, otherwise 256 of them spread evenly from all zeros to all ones.
+    /// </summary>
+    public static bool[][] ShownRows(int inputCount)
+    {
+        if (inputCount <= 8) return AllRows(inputCount);
+        long last = (1L << inputCount) - 1;
+        return Enumerable.Range(0, 256).Select(i => Row(last * i / 255, inputCount)).ToArray();
     }
 
     /// <summary>Every input combination, in binary counting order.</summary>

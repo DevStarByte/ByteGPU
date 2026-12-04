@@ -80,6 +80,12 @@ public static class Symbols
             case "EQ3":
                 Block(ctx, b, pen, fill, "=");
                 break;
+            case "SPLIT4":
+                Fan(ctx, b, pen, split: true);
+                break;
+            case "JOIN4":
+                Fan(ctx, b, pen, split: false);
+                break;
             case "CLK":
                 ClockSource(ctx, b, pen, fill);
                 break;
@@ -240,6 +246,21 @@ public static class Symbols
             c.EndFigure(false);
         }
         ctx.DrawGeometry(null, pen, g);
+    }
+
+    /// <summary>A bus splitting into four wires (or four wires joining into a bus): a thick stem and a fan of thin lines.</summary>
+    static void Fan(DrawingContext ctx, Rect b, IPen pen, bool split)
+    {
+        double stemX = split ? b.X + b.Width * 0.3 : b.Right - b.Width * 0.3;
+        double edge = split ? b.X : b.Right, far = split ? b.Right : b.X;
+        var thick = new Pen(pen.Brush, pen.Thickness * 2.4, lineCap: PenLineCap.Flat);
+        ctx.DrawLine(thick, new Point(edge, b.Center.Y), new Point(stemX, b.Center.Y));
+        ctx.DrawLine(new Pen(pen.Brush, pen.Thickness * 1.6), new Point(stemX, b.Y + b.Height * 0.15), new Point(stemX, b.Bottom - b.Height * 0.15));
+        for (int i = 0; i < 4; i++)
+        {
+            double y = b.Y + b.Height * (0.15 + 0.7 * i / 3);
+            ctx.DrawLine(pen, new Point(stemX, y), new Point(far, y));
+        }
     }
 
     static void Block(DrawingContext ctx, Rect b, IPen pen, IBrush? fill, string mark)

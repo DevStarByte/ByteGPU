@@ -11,6 +11,9 @@ public static class Library
     static int Y(bool[] i) => (i[3] ? 1 : 0) | (i[4] ? 2 : 0) | (i[5] ? 4 : 0);
     static bool Bit(int v, int b) => ((v >> b) & 1) == 1;
 
+    /// <summary>Pin names for a number: Pins("B", 4) is B0, B1, B2, B3 (B0 is the low bit).</summary>
+    static string[] Pins(string name, int count) => Enumerable.Range(0, count).Select(b => name + b).ToArray();
+
     static bool Checker(bool[] i) => i[1] ^ i[4];
     static bool Diag(bool[] i) => X(i) == Y(i);
     static bool Frame(bool[] i) => X(i) is 0 or 7 || Y(i) is 0 or 7;
@@ -37,6 +40,11 @@ public static class Library
                 Eval = i => { int s = (i[0] ? 1 : 0) + (i[1] ? 2 : 0) + (i[2] ? 1 : 0) + (i[3] ? 2 : 0); return [Bit(s, 0), Bit(s, 1), Bit(s, 2)]; }, Category = ChipCategory.Arithmetic },
         new() { Name = "EQ3", Summary = "EQ is 1 when the 3-bit numbers A and B are equal.", Cost = 12, Inputs = ["A0", "A1", "A2", "B0", "B1", "B2"], Outputs = ["EQ"],
                 Eval = i => [i[0] == i[3] && i[1] == i[4] && i[2] == i[5]], Category = ChipCategory.Routing },
+        // Buses (shared with ByteCPU): splitting a 4-bit bus into its wires and joining wires into a bus. Only wiring, so free.
+        new() { Name = "SPLIT4", Summary = "Splits a 4-bit bus into its four wires: B0 is the low bit (worth 1), B3 the high bit (worth 8).", Cost = 0,
+                Inputs = ["IN"], InWidths = [4], Outputs = Pins("B", 4), Eval = i => i, Category = ChipCategory.Routing },
+        new() { Name = "JOIN4", Summary = "Joins four wires into a 4-bit bus: B0 is the low bit (worth 1), B3 the high bit (worth 8).", Cost = 0,
+                Inputs = Pins("B", 4), Outputs = ["OUT"], OutWidths = [4], Eval = i => i, Category = ChipCategory.Routing },
         new() { Name = "CHECKER", Summary = "Shader: ON for every other 2-by-2 square of the 8-by-8 screen, giving a checkerboard.", Cost = 20, Inputs = XY, Outputs = ["ON"], Eval = i => [Checker(i)], Category = ChipCategory.Shader },
         new() { Name = "DIAG", Summary = "Shader: ON where X equals Y, drawing a diagonal line.", Cost = 20,    Inputs = XY, Outputs = ["ON"], Eval = i => [Diag(i)], Category = ChipCategory.Shader },
         new() { Name = "FRAME", Summary = "Shader: ON along the outer edge of the screen (X or Y is 0 or 7).", Cost = 20,   Inputs = XY, Outputs = ["ON"], Eval = i => [Frame(i)], Category = ChipCategory.Shader },
@@ -438,6 +446,9 @@ public static class Library
         bool memory = Career.TutorialDone(completed) &&
             (level.Kind == LevelKind.Lesson && level.Chapter == "Memory" || level.Kind is LevelKind.Contract or LevelKind.Sandbox or LevelKind.Workshop);
         if (memory) list.Add("REG");
+        // Buses: where chips with bus pins get built and tried out, and on any level with bus terminals.
+        if (level.HasBuses || Career.TutorialDone(completed) && level.Kind is LevelKind.Sandbox or LevelKind.Workshop)
+            list.AddRange(["SPLIT4", "JOIN4"]);
         // The bare clock signal, for latches built from gates: only where loops are allowed.
         if (memory && (level.IsSequential || level.IsSandbox)) list.Add("CLK");
         foreach (var l in Levels)

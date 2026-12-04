@@ -70,9 +70,9 @@ public static class GuideCard
                 heading.Text = Loc.T(guide.Heading);
                 foreach (var p in guide.Explain) body.Children.Add(Para(Loc.T(p)));
                 var tables = new WrapPanel { Orientation = Orientation.Horizontal };
-                if (guide.Reference is { } r && Library.Chips.TryGetValue(r, out var spec))
+                if (guide.Reference is { } r && Library.Chips.TryGetValue(r, out var spec) && spec.InWidths is null && spec.OutWidths is null)
                     tables.Children.Add(Table(spec.Name, spec.Inputs, spec.Outputs, spec.Eval));
-                if (level.Spec is { } goal && level.Inputs.Length <= 3)
+                if (level.Spec is { } goal && level.Inputs.Length <= 3 && !level.HasBuses)
                     tables.Children.Add(Table(Loc.F("{0}: what you'll build", Loc.T(level.Title)), level.Inputs, level.Outputs, goal));
                 if (tables.Children.Count > 0) body.Children.Add(tables);
                 if (level.Screen && level.Spec is { } picture) body.Children.Add(Picture(level, picture));

@@ -89,8 +89,43 @@ public sealed class ChipSpec
     /// outputs are just their state bits.
     /// </summary>
     public Func<bool[], int, bool[]>? StateEval { get; init; }
-    /// <summary>The inputs that affect the outputs right away (the rest only change the stored state).</summary>
+    /// <summary>Input bits (flat, as for <see cref="Eval"/>) that affect the outputs right away (the rest only change the stored state).</summary>
     public int[] DirectInputs { get; init; } = [];
+
+    /// <summary>
+    /// Bus pins: how many bits each pin carries (null: one each). <see cref="Eval"/>, <see cref="Next"/> and
+    /// <see cref="StateEval"/> always see flat bits, pin after pin with each pin's low bit first, so a 4-bit
+    /// pin A is just four bits in a row.
+    /// </summary>
+    public int[]? InWidths { get; init; }
+    public int[]? OutWidths { get; init; }
+
+    public int InWidth(int pin) => InWidths?[pin] ?? 1;
+    public int OutWidth(int pin) => OutWidths?[pin] ?? 1;
+    public int InBits => InWidths?.Sum() ?? Inputs.Length;
+    public int OutBits => OutWidths?.Sum() ?? Outputs.Length;
+    public int InOffset(int pin) => InWidths?.Take(pin).Sum() ?? pin;
+    public int OutOffset(int pin) => OutWidths?.Take(pin).Sum() ?? pin;
+}
+
+/// <summary>Moving values between flat bits and bus values.</summary>
+public static class Bits
+{
+    public static ulong Mask(int width) => width >= 64 ? ulong.MaxValue : (1UL << width) - 1;
+
+    /// <summary>Reads <paramref name="width"/> bits starting at <paramref name="offset"/> as a number (low bit first).</summary>
+    public static ulong Get(bool[] flat, int offset, int width)
+    {
+        ulong v = 0;
+        for (int b = 0; b < width && offset + b < flat.Length; b++) if (flat[offset + b]) v |= 1UL << b;
+        return v;
+    }
+
+    /// <summary>Writes a number into <paramref name="width"/> bits starting at <paramref name="offset"/>.</summary>
+    public static void Set(bool[] flat, int offset, int width, ulong v)
+    {
+        for (int b = 0; b < width && offset + b < flat.Length; b++) flat[offset + b] = ((v >> b) & 1) == 1;
+    }
 }
 
 public enum LevelKind { Lesson, Contract, Sandbox, Workshop }
@@ -111,6 +146,12 @@ public sealed class Level
     public required string Description { get; init; }
     public required string[] Inputs { get; init; }
     public required string[] Outputs { get; init; }
+    /// <summary>
+    /// Bus terminals: how many bits each input and output terminal carries (null: one each). Tests and
+    /// <see cref="Spec"/> work on flat bits, terminal after terminal, each terminal's low bit first.
+    /// </summary>
+    public int[]? InputWidths { get; init; }
+    public int[]? OutputWidths { get; init; }
     /// <summary>Expected behaviour. Null for the sandbox.</summary>
     public Func<bool[], bool[]>? Spec { get; init; }
     /// <summary>Chip that becomes available after solving this level.</summary>
@@ -142,8 +183,17 @@ public sealed class Level
     public string Chapter { get; init; } = "Basics";
 
     public bool IsSequential => Sequence is not null;
+
+    public int InWidth(int terminal) => InputWidths?[terminal] ?? 1;
+    public int OutWidth(int terminal) => OutputWidths?[terminal] ?? 1;
+    /// <summary>Input bits in all, counting every bit of a bus terminal.</summary>
+    public int InputBits => InputWidths?.Sum() ?? Inputs.Length;
+    public int OutputBits => OutputWidths?.Sum() ?? Outputs.Length;
+    public int InOffset(int terminal) => InputWidths?.Take(terminal).Sum() ?? terminal;
+    public int OutOffset(int terminal) => OutputWidths?.Take(terminal).Sum() ?? terminal;
+    public bool HasBuses => InputWidths?.Any(w => w > 1) == true || OutputWidths?.Any(w => w > 1) == true;
     /// <summary>Shader levels: inputs beyond X0..Y2 are the frame number, so 9 inputs make 8 frames.</summary>
-    public int Frames => Screen ? 1 << Math.Max(0, Inputs.Length - 6) : 1;
+    public int Frames => Screen ? 1 << Math.Max(0, InputBits - 6) : 1;
     public bool HasTests => Spec is not null || Sequence is not null;
     /// <summary>Tested on a chosen list of cases rather than every input combination.</summary>
     public bool IsSampled => Cases is not null;
@@ -151,8 +201,8 @@ public sealed class Level
     /// <summary>The input rows a truth-table test feeds through the board: <see cref="Cases"/>, or every combination.</summary>
     public bool[][] TestRows() =>
         Cases is { } cases
-            ? cases.Select(r => Evaluator.Row(r, Inputs.Length)).ToArray()
-            : Evaluator.AllRows(Inputs.Length);
+            ? cases.Select(r => Evaluator.Row(r, InputBits)).ToArray()
+            : Evaluator.AllRows(InputBits);
 
     /// <summary>Sidebar group the level is listed under.</summary>
     public string Section => Kind switch

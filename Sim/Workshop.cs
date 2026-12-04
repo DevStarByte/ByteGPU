@@ -19,31 +19,70 @@ public sealed class CustomChip
     /// Otherwise it is indexed by (state &lt;&lt; inputs) | row and holds output bits | next state &lt;&lt; 8.
     /// </summary>
     public int StateBits { get; set; }
-    /// <summary>Inputs that affect the outputs right away (memory chips only).</summary>
+    /// <summary>Input bits that affect the outputs right away (memory chips only).</summary>
     public int[] DirectInputs { get; set; } = [];
+    /// <summary>Bus pins: bits per input and output pin. Null when every pin is one bit (chips from ByteGPU).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int[]? InputWidths { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int[]? OutputWidths { get; set; }
 }
 
 /// <summary>Creating, compiling and registering custom chips.</summary>
 public static class Workshop
 {
-    public const int MaxPins = 8, MaxNameLength = 10, MaxPinLength = 8;
+    public const int MaxPins = 8, MaxNameLength = 10, MaxPinLength = 8, MaxPinWidth = 8;
+    /// <summary>Output bits a chip may have: its table keeps them in the low 8 bits of each entry.</summary>
+    public const int MaxOutputBits = 8;
     /// <summary>Memory a chip may hold, and the most inputs plus memory bits its table can cover.</summary>
     public const int MaxStateBits = 6, MaxTableBits = 14;
 
-    /// <summary>The editing session for a chip, as a level without tests.</summary>
-    public static Level LevelFor(string name, string[] inputs, string[] outputs) => new()
+    /// <summary>
+    /// The editing session for a chip, as a level without tests. Pins are names, or "NAME:4" for a bus pin
+    /// (as <see cref="ParsePins"/> reads them).
+    /// </summary>
+    public static Level LevelFor(string name, string[] inputs, string[] outputs)
+    {
+        var (ins, inWidths) = SplitPins(inputs);
+        var (outs, outWidths) = SplitPins(outputs);
+        return LevelFor(name, ins, outs, inWidths, outWidths);
+    }
+
+    static Level LevelFor(string name, string[] inputs, string[] outputs, int[]? inWidths, int[]? outWidths) => new()
     {
         Id = "workshop:" + name,
         Kind = LevelKind.Workshop,
         Title = name,
         Inputs = inputs,
         Outputs = outputs,
+        InputWidths = inWidths,
+        OutputWidths = outWidths,
         Description = "Build the inside of your chip. The terminals on the left and right become its pins. "
                     + "When it does what you want, save it: it turns into a part you can use in contracts and the sandbox, "
                     + "priced at what its parts cost.",
     };
 
-    public static Level LevelFor(CustomChip c) => LevelFor(c.Name, c.Inputs, c.Outputs);
+    public static Level LevelFor(CustomChip c) => LevelFor(c.Name, c.Inputs, c.Outputs, c.InputWidths, c.OutputWidths);
+
+    /// <summary>"A:4" → name A, 4 bits. Widths come back null when every pin is a single bit.</summary>
+    public static (string[] Names, int[]? Widths) SplitPins(string[] pins)
+    {
+        var names = new string[pins.Length];
+        var widths = new int[pins.Length];
+        for (int i = 0; i < pins.Length; i++)
+        {
+            int colon = pins[i].IndexOf(':');
+            names[i] = colon < 0 ? pins[i] : pins[i][..colon];
+            widths[i] = colon < 0 ? 1 : int.TryParse(pins[i][(colon + 1)..], out var w) ? w : 0;
+        }
+        return (names, widths.All(w => w == 1) ? null : widths);
+    }
+
+    /// <summary>A pin as the player writes it: "A", or "A:4" for a 4-bit bus.</summary>
+    public static string PinLabel(string name, int width) => width == 1 ? name : $"{name}:{width}";
+
+    public static IEnumerable<string> PinLabels(string[] names, int[]? widths) =>
+        names.Select((n, i) => PinLabel(n, widths?[i] ?? 1));
 
     public static void RegisterAll(SaveGame save)
     {
@@ -80,10 +119,10 @@ public static class Workshop
     public static void Register(CustomChip c)
     {
         var table = c.Table;
-        int outs = c.Outputs.Length;
+        int outs = c.OutputWidths?.Sum() ?? c.Outputs.Length; // output bits
         if (c.StateBits > 0)
         {
-            int n = c.Inputs.Length;
+            int n = c.InputWidths?.Sum() ?? c.Inputs.Length;
             int Index(bool[] ins, int state)
             {
                 int row = 0;
@@ -95,6 +134,8 @@ public static class Workshop
                 Name = c.Name,
                 Inputs = c.Inputs,
                 Outputs = c.Outputs,
+                InWidths = c.InputWidths,
+                OutWidths = c.OutputWidths,
                 Category = ChipCategory.Custom,
                 Summary = "Your own chip, built in the workshop.",
                 Cost = c.Cost,
@@ -117,6 +158,8 @@ public static class Workshop
             Name = c.Name,
             Inputs = c.Inputs,
             Outputs = c.Outputs,
+            InWidths = c.InputWidths,
+            OutWidths = c.OutputWidths,
             Category = ChipCategory.Custom,
             Summary = "Your own chip, built in the workshop.",
             Cost = c.Cost,
@@ -147,7 +190,7 @@ public static class Workshop
         var parts = board.Nodes.Where(x => !x.IsIO && Library.Chips.ContainsKey(x.Type)).ToList();
         int cost = parts.Sum(x => Library.Chips[x.Type].Cost);
         var uses = parts.Where(x => IsCustom(x.Type)).Select(x => x.Type).Distinct().ToList();
-        int n = level.Inputs.Length;
+        int n = level.InputBits;
 
         // Memory parts, each given a slice of the chip's state bits.
         var memory = parts.Where(x => Library.Chips[x.Type].IsStateful).OrderBy(x => x.Id).ToList();
@@ -202,14 +245,18 @@ public static class Workshop
         var compiled = Compile(board, level);
         if (compiled.StateBits > MaxStateBits)
             return Loc.F("This chip holds {0} bits of memory. A chip can hold at most {1} (for example 6 REGs or 3 COUNT2s).", compiled.StateBits, MaxStateBits);
-        if (level.Inputs.Length + compiled.StateBits > MaxTableBits)
+        if (level.InputBits + compiled.StateBits > MaxTableBits)
             return Loc.F("Too many inputs for this much memory: inputs plus memory bits can be at most {0}.", MaxTableBits);
         if (compiled.Cycle) return Loc.T("A trace loops back into its own chain without passing through memory. Remove it before saving.");
 
         var chip = save.CustomChips.FirstOrDefault(c => c.Name == level.Title);
         if (chip is null)
         {
-            chip = new CustomChip { Name = level.Title, Inputs = level.Inputs, Outputs = level.Outputs };
+            chip = new CustomChip
+            {
+                Name = level.Title, Inputs = level.Inputs, Outputs = level.Outputs,
+                InputWidths = level.InputWidths, OutputWidths = level.OutputWidths,
+            };
             save.CustomChips.Add(chip);
         }
         chip.Table = compiled.Table;
@@ -278,8 +325,10 @@ public static class Workshop
     }
 
     /// <summary>Checks a new chip's name and pins. Returns a message for the player, or null when it's fine.</summary>
-    public static string? Validate(SaveGame save, string name, string[] inputs, string[] outputs)
+    public static string? Validate(SaveGame save, string name, string[] inputPins, string[] outputPins)
     {
+        var (inputs, inWidths) = SplitPins(inputPins);
+        var (outputs, outWidths) = SplitPins(outputPins);
         if (name.Length == 0) return Loc.T("Give the chip a name.");
         if (name.Length > MaxNameLength) return Loc.F("Keep the name to {0} characters.", MaxNameLength);
         if (!name.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is ' ' or '-' or '_')) return Loc.T("Use letters, digits, spaces, - or _ in the name.");
@@ -290,12 +339,17 @@ public static class Workshop
         if (all.Any(p => p.Length is 0 or > MaxPinLength)) return Loc.F("Pin names need 1 to {0} characters.", MaxPinLength);
         if (all.Any(p => !p.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '_'))) return Loc.T("Use letters, digits or _ in pin names.");
         if (all.Distinct().Count() != all.Count) return Loc.T("Every pin needs its own name.");
+        var widths = (inWidths ?? []).Concat(outWidths ?? []).ToList();
+        if (widths.Any(w => w is < 1 or > MaxPinWidth)) return Loc.F("A bus pin carries 1 to {0} bits, like A:4.", MaxPinWidth);
+        if ((inWidths?.Sum() ?? inputs.Length) > MaxTableBits) return Loc.F("A chip can have at most {0} input bits in all.", MaxTableBits);
+        if ((outWidths?.Sum() ?? outputs.Length) > MaxOutputBits) return Loc.F("A chip can have at most {0} output bits in all.", MaxOutputBits);
         return null;
     }
 
-    /// <summary>Splits "a, b cin" into upper-case pin names.</summary>
+    /// <summary>Splits "a:4, b cin" into upper-case pins; a pin with ":4" is a 4-bit bus.</summary>
     public static string[] ParsePins(string text) =>
-        text.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim().ToUpperInvariant()).ToArray();
+        text.Replace(" :", ":").Replace(": ", ":")
+            .Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim().ToUpperInvariant()).ToArray();
 
     static CircuitData Clone(CircuitData c) =>
         System.Text.Json.JsonSerializer.Deserialize<CircuitData>(System.Text.Json.JsonSerializer.Serialize(c))!;

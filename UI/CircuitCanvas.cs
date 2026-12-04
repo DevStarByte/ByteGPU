@@ -34,6 +34,9 @@ public sealed class CircuitCanvas : Control
 
     public event Action? PlacingChanged;
 
+    /// <summary>A wire was refused because its ends carry different numbers of bits (output width, input width).</summary>
+    public event Action<int, int>? WidthMismatch;
+
     /// <summary>Raised whenever the circuit structure or layout changes (used for re-testing and saving).</summary>
     public event Action? CircuitChanged;
     /// <summary>Raised when an input terminal is toggled.</summary>
@@ -177,6 +180,28 @@ public sealed class CircuitCanvas : Control
     static (IBrush Fill, IPen Border, IPen Hover)? PartTag(int color) =>
         color >= 1 && color <= PartTagStyles.Length ? PartTagStyles[color - 1] : null;
     /// <summary>Debug mode: a wire the signal hasn't reached yet, and the outline round parts it just reached.</summary>
+    static readonly Dictionary<IPen, IPen> BusPens = [];
+
+    /// <summary>Buses are drawn as thicker traces.</summary>
+    static IPen Bus(IPen pen, bool bus)
+    {
+        if (!bus) return pen;
+        if (!BusPens.TryGetValue(pen, out var thick))
+            BusPens[pen] = thick = new Pen(pen.Brush, pen.Thickness * 2.2, lineJoin: pen.LineJoin);
+        return thick;
+    }
+
+    /// <summary>A bus shows its value as a small tag near where it leaves its pin.</summary>
+    void DrawBusValue(DrawingContext ctx, List<Point> pts, ulong v, bool on)
+    {
+        if (pts.Count < 2) return;
+        var t = Text(Show(v), MonoBold, 10, on ? Tokens.AccentForeground : Tokens.TextMuted);
+        var at = pts[0] + (pts[1] - pts[0]) * Math.Min(1, 22 / Math.Max(1, Dist(pts[0], pts[1])));
+        var box = new Rect(at.X, at.Y - t.Height / 2 - 1, t.Width + 8, t.Height + 2);
+        ctx.FillRectangle(on ? Tokens.Accent : Tokens.BgRaised, box);
+        ctx.DrawText(t, new Point(box.X + 4, box.Y + 1));
+    }
+
     static readonly IPen WireUnknownPen = new Pen(Tokens.WireLow, 1.5, new DashStyle([2, 4], 0));
     static readonly IPen DebugActivePen = new Pen(Tokens.Warning, 1.5);
     static readonly IPen WireDraftPen = new Pen(Tokens.AccentHover, 1.5, new DashStyle([4, 3], 0));
@@ -199,7 +224,7 @@ public sealed class CircuitCanvas : Control
     {
         Level = level;
         Circuit = circuit;
-        LiveInputs = new bool[level.Inputs.Length];
+        LiveInputs = new bool[level.InputBits];
         liveOutputs = [];
         State = [];
         TickCount = 0;
@@ -476,7 +501,7 @@ public sealed class CircuitCanvas : Control
             debugStep = 0;
             DebugChanged?.Invoke();
         }
-        hasLiveWire = Circuit.Wires.Any(w => Circuit.Nodes.Find(n => n.Id == w.FromNode) is { } f && OutValue(f, w.FromPin));
+        hasLiveWire = Circuit.Wires.Any(w => Circuit.Nodes.Find(n => n.Id == w.FromNode) is { } f && OutValue(f, w.FromPin) != 0);
         InvalidateVisual();
     }
 
@@ -731,15 +756,40 @@ public sealed class CircuitCanvas : Control
 
     // ---------- values ----------
 
-    bool OutValue(Node n, int pin) =>
-        Reached(n) && live is not null && live.Values.TryGetValue(n.Id, out var v) && pin < v.Length && v[pin];
+    /// <summary>An output pin's value: 0 or 1, or a bus pin's number.</summary>
+    ulong OutValue(Node n, int pin) =>
+        Reached(n) && live is not null && live.Values.TryGetValue(n.Id, out var v) && pin < v.Length ? v[pin] : 0;
 
-    bool InValue(Node n, int pin)
+    ulong InValue(Node n, int pin)
     {
         if (debugStep is not null && Circuit.Wires.Find(w => w.ToNode == n.Id && w.ToPin == pin) is { } w
-            && Circuit.Nodes.Find(x => x.Id == w.FromNode) is { } from && !Reached(from)) return false;
-        return live?.InputValue(n.Id, pin) ?? false;
+            && Circuit.Nodes.Find(x => x.Id == w.FromNode) is { } from && !Reached(from)) return 0;
+        return live?.InputValue(n.Id, pin) ?? 0;
     }
+
+    int PinWidth(Node n, int pin, bool output) => Evaluator.PinWidth(n, pin, output, Level);
+
+    /// <summary>An input terminal's value, from the live input bits.</summary>
+    ulong InputTerminal(int index) =>
+        index < Level.Inputs.Length ? Bits.Get(LiveInputs, Level.InOffset(index), Level.InWidth(index)) : 0;
+
+    /// <summary>
+    /// Clicking an input terminal: a single bit flips, a bus counts up by one (down with Ctrl), wrapping
+    /// around at its width.
+    /// </summary>
+    void StepInput(int index, bool down)
+    {
+        if (index >= Level.Inputs.Length) return;
+        int width = Level.InWidth(index);
+        ulong v = InputTerminal(index);
+        ulong next = width == 1 ? v ^ 1 : (down ? v - 1 : v + 1) & Bits.Mask(width);
+        Bits.Set(LiveInputs, Level.InOffset(index), width, next);
+        Sound.Play(width == 1 ? next == 1 ? Sfx.FlipUp : Sfx.FlipDown : down ? Sfx.FlipDown : Sfx.FlipUp);
+        Recompute();
+    }
+
+    /// <summary>A value as shown on the board: 0 or 1 for a wire, a number for a bus.</summary>
+    static string Show(ulong v) => v.ToString(CultureInfo.InvariantCulture);
 
     // ---------- input ----------
 
@@ -761,11 +811,7 @@ public sealed class CircuitCanvas : Control
         {
             // A board you can only look at: inputs still flip, and it pans with the right or middle button.
             if (ViewOnly && props.IsLeftButtonPressed && HitNode(ToWorld(pt.Position)) is { Type: "IN" } input)
-            {
-                LiveInputs[input.Index] = !LiveInputs[input.Index];
-                Sound.Play(LiveInputs[input.Index] ? Sfx.FlipUp : Sfx.FlipDown);
-                Recompute();
-            }
+                StepInput(input.Index, e.KeyModifiers.HasFlag(KeyModifiers.Control));
             else if (ViewOnly && (props.IsRightButtonPressed || props.IsMiddleButtonPressed))
             {
                 mouseScreen = pressScreen = pt.Position;
@@ -995,9 +1041,7 @@ public sealed class CircuitCanvas : Control
             case DragMode.Node when dragNode is not null:
                 if (!moved && dragNode.Type == "IN" && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
                 {
-                    LiveInputs[dragNode.Index] = !LiveInputs[dragNode.Index];
-                    Sound.Play(LiveInputs[dragNode.Index] ? Sfx.FlipUp : Sfx.FlipDown);
-                    Recompute();
+                    StepInput(dragNode.Index, e.KeyModifiers.HasFlag(KeyModifiers.Control));
                     InputsChanged?.Invoke();
                 }
                 else if (moved)
@@ -1104,6 +1148,13 @@ public sealed class CircuitCanvas : Control
     {
         if (a.Output == b.Output || a.Node == b.Node) return;
         var (o, i) = a.Output ? (a, b) : (b, a);
+        if (PinWidth(o.Node, o.Pin, true) != PinWidth(i.Node, i.Pin, false))
+        {
+            // A bus only connects to a bus of the same width; SPLIT4 and JOIN4 go between.
+            Sound.Play(Sfx.CaseFail);
+            WidthMismatch?.Invoke(PinWidth(o.Node, o.Pin, true), PinWidth(i.Node, i.Pin, false));
+            return;
+        }
         Record();
         Circuit.Wires.RemoveAll(w => w.ToNode == i.Node.Id && w.ToPin == i.Pin); // an input takes one wire
         // A new branch takes the color its output pin's other wires already have.
@@ -1176,7 +1227,8 @@ public sealed class CircuitCanvas : Control
             {
                 if (WireEnds(w) is not var (a, b)) continue;
                 var from = Circuit.Nodes.Find(n => n.Id == w.FromNode)!;
-                bool on = OutValue(from, w.FromPin);
+                bool on = OutValue(from, w.FromPin) != 0;
+                bool bus = PinWidth(from, w.FromPin, true) > 1;
                 var geo = Polyline(Trace(a, b));
                 if (!Reached(from))
                 {
@@ -1188,11 +1240,12 @@ public sealed class CircuitCanvas : Control
                 if (w == hoverWire) ctx.DrawGeometry(null, WireHoverPen, geo);
                 if (on)
                 {
-                    ctx.DrawGeometry(null, tag?.Glow ?? WireGlowPen, geo);
-                    ctx.DrawGeometry(null, tag?.High ?? WireHighPen, geo);
+                    ctx.DrawGeometry(null, Bus(tag?.Glow ?? WireGlowPen, bus), geo);
+                    ctx.DrawGeometry(null, Bus(tag?.High ?? WireHighPen, bus), geo);
                     if (FlowEnabled) DrawFlow(ctx, Trace(a, b));
                 }
-                else ctx.DrawGeometry(null, tag?.Low ?? WireLowPen, geo);
+                else ctx.DrawGeometry(null, Bus(tag?.Low ?? WireLowPen, bus), geo);
+                if (bus) DrawBusValue(ctx, Trace(a, b), OutValue(from, w.FromPin), on);
             }
 
             if (drag == DragMode.Wire)
@@ -1318,9 +1371,9 @@ public sealed class CircuitCanvas : Control
         else DrawDie(ctx, n, r, hover, ghost);
 
         for (int i = 0; i < Library.InCount(n); i++)
-            DrawPad(ctx, PinPos(n, i, false), !ghost && InValue(n, i), IsHoverPin(n, i, false));
+            DrawPad(ctx, PinPos(n, i, false), !ghost && InValue(n, i) != 0, IsHoverPin(n, i, false), PinWidth(n, i, false) > 1);
         for (int i = 0; i < Library.OutCount(n); i++)
-            DrawPad(ctx, PinPos(n, i, true), !ghost && OutValue(n, i), IsHoverPin(n, i, true));
+            DrawPad(ctx, PinPos(n, i, true), !ghost && OutValue(n, i) != 0, IsHoverPin(n, i, true), PinWidth(n, i, true) > 1);
     }
 
     bool IsHoverPin(Node n, int pin, bool output) =>
@@ -1341,10 +1394,12 @@ public sealed class CircuitCanvas : Control
         ctx.DrawText(title, new Point(r.X + 18, r.Y + 4));
         if (!ghost)
         {
-            var bits = Reached(n)
-                ? string.Concat(Enumerable.Range(0, spec.Outputs.Length).Select(i => OutValue(n, i) ? '1' : '0'))
-                : new string('?', spec.Outputs.Length);
-            var bt = Text(bits, MonoMedium, 11, bits.Contains('1') ? Tokens.Accent : Tokens.TextMuted);
+            // Single-bit outputs read as a row of bits; with a bus among them, each pin's value is spaced apart.
+            bool anyBus = spec.OutWidths is not null;
+            var values = Enumerable.Range(0, spec.Outputs.Length).Select(i => OutValue(n, i)).ToList();
+            var bits = !Reached(n) ? new string('?', spec.Outputs.Length)
+                : anyBus ? string.Join(" ", values.Select(Show)) : string.Concat(values.Select(Show));
+            var bt = Text(bits, MonoMedium, 11, Reached(n) && values.Any(v => v != 0) ? Tokens.Accent : Tokens.TextMuted);
             ctx.DrawText(bt, new Point(r.Right - 12 - bt.Width, r.Y + 7));
         }
 
@@ -1357,13 +1412,13 @@ public sealed class CircuitCanvas : Control
             for (int i = 0; i < spec.Inputs.Length; i++)
             {
                 var p = PinPos(n, i, false);
-                bool on = !ghost && InValue(n, i);
+                bool on = !ghost && InValue(n, i) != 0;
                 double x = Symbols.InputX(n.Type, sym, p.Y);
                 ctx.DrawLine(on ? LeadHigh : LeadLow, new Point(p.X + 5, p.Y), new Point(x, p.Y));
             }
             var o = PinPos(n, 0, true);
             var so = Symbols.Output(sym);
-            var outPen = !ghost && OutValue(n, 0) ? LeadHigh : LeadLow;
+            var outPen = !ghost && OutValue(n, 0) != 0 ? LeadHigh : LeadLow;
             ctx.DrawLine(outPen, so, new Point(o.X - 5, so.Y));
             if (Math.Abs(so.Y - o.Y) > 0.5) ctx.DrawLine(outPen, new Point(o.X - 5, so.Y), new Point(o.X - 5, o.Y));
         }
@@ -1387,19 +1442,26 @@ public sealed class CircuitCanvas : Control
     void DrawTerminal(DrawingContext ctx, Node n, Rect r, bool hover, bool ghost)
     {
         bool isIn = n.Type == "IN";
-        bool v = !ghost && (isIn ? LiveInputs[n.Index] : Reached(n) && n.Index < liveOutputs.Length && liveOutputs[n.Index]);
-        bool hasWant = showWanted && !isIn && !ghost && n.Index < liveWanted.Length;
-        bool mismatch = hasWant && liveWanted[n.Index] != v;
+        var names = isIn ? Level.Inputs : Level.Outputs;
+        if (n.Index >= names.Length) return;
+        int width = isIn ? Level.InWidth(n.Index) : Level.OutWidth(n.Index);
+        int offset = isIn ? Level.InOffset(n.Index) : Level.OutOffset(n.Index);
+        ulong value = ghost ? 0 : isIn ? InputTerminal(n.Index) : Reached(n) ? Bits.Get(liveOutputs, offset, width) : 0;
+        bool v = value != 0;
+        bool hasWant = showWanted && !isIn && !ghost && offset + width <= liveWanted.Length;
+        ulong wanted = hasWant ? Bits.Get(liveWanted, offset, width) : 0;
+        bool mismatch = hasWant && wanted != value;
 
         IPen border = mismatch ? new Pen(Tokens.Danger, 1) : v ? new Pen(Tokens.Accent, 1) : hover ? DieHover : DieBorder;
         ctx.DrawGeometry(v ? TerminalOn : Tokens.BgInput, border, Tokens.Chamfer(r, 8));
 
-        string label = (isIn ? Level.Inputs : Level.Outputs)[n.Index];
+        string label = names[n.Index];
         var lt = Text(label, DisplaySemi, 15, Tokens.TextPrimary);
-        var bit = Text(!ghost && !Reached(n) ? "?" : v ? "1" : "0", MonoBold, 16, v ? Tokens.Accent : Tokens.TextMuted);
+        var bit = Text(!ghost && !Reached(n) ? "?" : Show(value), MonoBold, 16, v ? Tokens.Accent : Tokens.TextMuted);
 
-        // The bit sits in a well on the outer edge of the terminal.
-        var well = isIn ? new Rect(r.X + 6, r.Y + 6, 24, r.Height - 12) : new Rect(r.Right - 30, r.Y + 6, 24, r.Height - 12);
+        // The value sits in a well on the outer edge of the terminal; a bus gets a wider well for its number.
+        double ww = width == 1 ? 24 : 34;
+        var well = isIn ? new Rect(r.X + 6, r.Y + 6, ww, r.Height - 12) : new Rect(r.Right - 6 - ww, r.Y + 6, ww, r.Height - 12);
         ctx.FillRectangle(v ? Tokens.AccentMuted : Tokens.BgBase, well);
         ctx.DrawText(bit, new Point(well.Center.X - bit.Width / 2, well.Center.Y - bit.Height / 2));
         double lx = isIn ? well.Right + 10 : r.X + 12;
@@ -1407,15 +1469,16 @@ public sealed class CircuitCanvas : Control
 
         if (hasWant)
         {
-            var wt = Text(Loc.F("want {0}", liveWanted[n.Index] ? 1 : 0), MonoMedium, 10, mismatch ? Tokens.Danger : Tokens.TextMuted);
+            var wt = Text(Loc.F("want {0}", Show(wanted)), MonoMedium, 10, mismatch ? Tokens.Danger : Tokens.TextMuted);
             ctx.DrawText(wt, new Point(r.Right - wt.Width, r.Bottom + 4));
         }
     }
 
-    static void DrawPad(DrawingContext ctx, Point p, bool on, bool hover)
+    static void DrawPad(DrawingContext ctx, Point p, bool on, bool hover, bool bus = false)
     {
+        // Bus pads are tall bars, so a bus pin reads differently from a single wire at a glance.
         double s = hover ? 6 : 4;
-        var rect = new Rect(p.X - s, p.Y - s, s * 2, s * 2);
+        var rect = bus ? new Rect(p.X - s, p.Y - s * 2, s * 2, s * 4) : new Rect(p.X - s, p.Y - s, s * 2, s * 2);
         if (hover) ctx.DrawRectangle(Tokens.AccentMuted, new Pen(Tokens.AccentHover, 1.5), rect);
         else ctx.DrawRectangle(on ? Tokens.Accent : Tokens.BgRaised, on ? null : PadBorder, rect);
     }
