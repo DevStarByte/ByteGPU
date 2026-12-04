@@ -11,6 +11,7 @@ Built with C#, .NET 11 and [Avalonia](https://avaloniaui.net).
 - **Company money.** Your company starts with 100 cr. Clients pay the fee as soon as you accept a job, and the parts you build with are paid when you deliver, so cheaper builds keep more. There are no budgets: any working build is accepted. Give a job back unfinished and you repay the fee. Rebuild a delivered job more cheaply to raise your best profit, which counts toward your rank.
 - **Memory.** A second tutorial chapter adds a clock and the REG memory part. Build delay lines, toggles, registers and counters, then take clocked jobs like a metro turnstile, a car's turn signal and a four-phase traffic light. Clocked tests are shown as a timing diagram, tick by tick.
 - **Chip workshop.** Design your own parts: name a chip, choose its pins, build what's inside and save it. Custom chips appear in your parts bar for contracts and the sandbox, cost what their insides cost, can be built from other custom chips, and can hold up to 6 bits of memory.
+- **Buses.** In the chip workshop and the sandbox, a pin can carry 4 bits at once: write `A:4` when you name a chip's pins. A bus is one thick wire showing its value; SPLIT4 and JOIN4 turn it into wires and back, and HIGH gives a steady 1. Chips with bus pins work the same in ByteCPU.
 - **Look inside.** Double-click any part to open the board it was built from: your lesson or contract build, your own chip, or a NAND flip-flop for REG. Next to it are your results for that build: its truth table, timing diagram or rendered picture, how many parts you used and whether it was NAND only.
 - **Debugger.** In the sandbox and the chip workshop, press Debug (or F10) to step through your circuit: the signal moves one layer of parts per step, parts it hasn't reached yet are greyed out, and the ones it just reached are outlined. On boards with memory, stepping past the end ticks the clock. Run all inputs plays every input combination through the board like a test run, fills in the truth table row by row and sums up what each output did, with no pass or fail.
 - **Achievements.** 24 local achievements for progress, frugal or clever builds and using the tools, a couple of them secret.
@@ -80,7 +81,7 @@ Progress is saved to your local app data folder (`~/.local/share/ByteGPU/save.js
 | --- | --- |
 | Drag from pin to pin | Connect a wire |
 | Ctrl + drop on a pin | Connect and keep the wire for more pins |
-| Click an input | Flip it between 0 and 1 |
+| Click an input | Flip it between 0 and 1, or count a bus input up (Ctrl + click counts down) |
 | Right-click | Remove a part or wire |
 | Drag empty space | Select parts (Shift adds to the selection) |
 | Right-drag | Pan the board |

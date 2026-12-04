@@ -41,6 +41,9 @@ public static class Library
         new() { Name = "EQ3", Summary = "EQ is 1 when the 3-bit numbers A and B are equal.", Cost = 12, Inputs = ["A0", "A1", "A2", "B0", "B1", "B2"], Outputs = ["EQ"],
                 Eval = i => [i[0] == i[3] && i[1] == i[4] && i[2] == i[5]], Category = ChipCategory.Routing },
         // Buses (shared with ByteCPU): splitting a 4-bit bus into its wires and joining wires into a bus. Only wiring, so free.
+        // A steady 1 (shared with ByteCPU): an unwired input already reads 0. Free, like a wire.
+        new() { Name = "HIGH", Summary = "Always 1. Wire it to an input that should stay on, like a LOAD that stores on every tick. An input with nothing wired to it reads 0.", Cost = 0,
+                Inputs = [], Outputs = ["Y"], Eval = _ => [true], Category = ChipCategory.Routing },
         new() { Name = "SPLIT4", Summary = "Splits a 4-bit bus into its four wires: B0 is the low bit (worth 1), B3 the high bit (worth 8).", Cost = 0,
                 Inputs = ["IN"], InWidths = [4], Outputs = Pins("B", 4), Eval = i => i, Category = ChipCategory.Routing },
         new() { Name = "JOIN4", Summary = "Joins four wires into a 4-bit bus: B0 is the low bit (worth 1), B3 the high bit (worth 8).", Cost = 0,
@@ -449,6 +452,7 @@ public static class Library
         // Buses: where chips with bus pins get built and tried out, and on any level with bus terminals.
         if (level.HasBuses || Career.TutorialDone(completed) && level.Kind is LevelKind.Sandbox or LevelKind.Workshop)
             list.AddRange(["SPLIT4", "JOIN4"]);
+        if (Career.TutorialDone(completed) && level.Kind is LevelKind.Contract or LevelKind.Sandbox or LevelKind.Workshop) list.Add("HIGH");
         // The bare clock signal, for latches built from gates: only where loops are allowed.
         if (memory && (level.IsSequential || level.IsSandbox)) list.Add("CLK");
         foreach (var l in Levels)

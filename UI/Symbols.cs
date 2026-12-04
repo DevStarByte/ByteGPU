@@ -80,6 +80,9 @@ public static class Symbols
             case "EQ3":
                 Block(ctx, b, pen, fill, "=");
                 break;
+            case "HIGH":
+                Block(ctx, b, pen, fill, "1");
+                break;
             case "SPLIT4":
                 Fan(ctx, b, pen, split: true);
                 break;

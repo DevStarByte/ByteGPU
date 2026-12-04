@@ -278,5 +278,7 @@ static partial class De_
             "Teilt einen 4-Bit-Bus in seine vier Leitungen auf: B0 ist das niedrigste Bit (zählt 1), B3 das höchste (zählt 8).",
         ["Joins four wires into a 4-bit bus: B0 is the low bit (worth 1), B3 the high bit (worth 8)."] =
             "Bündelt vier Leitungen zu einem 4-Bit-Bus: B0 ist das niedrigste Bit (zählt 1), B3 das höchste (zählt 8).",
+        ["Always 1. Wire it to an input that should stay on, like a LOAD that stores on every tick. An input with nothing wired to it reads 0."] =
+            "Immer 1. Verbinde es mit einem Eingang, der immer an sein soll, etwa einem LOAD, das in jedem Takt speichert. Ein Eingang, an dem nichts hängt, liest 0.",
     };
 }
