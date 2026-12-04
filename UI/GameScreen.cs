@@ -1399,14 +1399,12 @@ public sealed class GameScreen : UserControl
 
     TestRun Evaluate()
     {
-        int n = current.Inputs.Length, rows = 1 << n;
         var ev = new Evaluator(canvas.Circuit, current);
-        var ins = new bool[rows][];
-        var exp = new bool[rows][];
-        var got = new bool[rows][];
-        for (int r = 0; r < rows; r++)
+        var ins = current.TestRows();
+        var exp = new bool[ins.Length][];
+        var got = new bool[ins.Length][];
+        for (int r = 0; r < ins.Length; r++)
         {
-            ins[r] = Evaluator.Row(r, n);
             exp[r] = current.Spec!(ins[r]);
             got[r] = ev.Run(ins[r]);
         }
@@ -1442,7 +1440,7 @@ public sealed class GameScreen : UserControl
                 int n = current.Inputs.Length;
                 // With memory on the board, the table shows what happens for what's stored right now.
                 var ev = new Evaluator(canvas.Circuit, current, canvas.State);
-                var rows = Enumerable.Range(0, 1 << n).Select(r => Evaluator.Row(r, n)).ToArray();
+                var rows = Evaluator.AllRows(n);
                 var outs = rows.Select(r => ev.Run(r)).ToArray();
                 table.Set(current.Inputs, current.Outputs, rows, null, outs);
                 tableMeta.Text = ev.HasCycle ? Loc.T("loop!") : canvas.HasMemory ? Loc.F("memory at tick {0}", canvas.TickCount) : Loc.F("{0} rows", rows.Length);
@@ -1500,7 +1498,7 @@ public sealed class GameScreen : UserControl
 
     void UpdateLiveMarkers()
     {
-        table.LiveRow = canvas.LiveRow;
+        table.LiveInputs = canvas.LiveInputs.ToArray();
         screen.LivePixel = current.Screen ? canvas.LiveRow : -1;
         screen.InvalidateVisual();
     }
@@ -1557,7 +1555,7 @@ public sealed class GameScreen : UserControl
         int n = current.Inputs.Length, total = 1 << n;
         var before = canvas.LiveInputs.ToArray();
         var ev = new Evaluator(canvas.Circuit, current, canvas.State);
-        var rows = Enumerable.Range(0, total).Select(r => Evaluator.Row(r, n)).ToArray();
+        var rows = Evaluator.AllRows(n);
         var outs = rows.Select(r => ev.Run(r)).ToArray();
         bool loop = ev.HasCycle;
         int Step() => save.Settings.RunSpeed switch
@@ -1637,7 +1635,9 @@ public sealed class GameScreen : UserControl
                 current.Frames > 1
                     ? Loc.F("Running your shader for every pixel of all {0} frames, {1} runs in all.", current.Frames, total)
                     : Loc.T("Running your shader once for each of the 64 pixels."));
-        else ShowResult(true, Loc.T("Running tests"), Loc.F("Feeding all {0} input combinations through your circuit.", total));
+        else ShowResult(true, Loc.T("Running tests"), current.IsSampled
+            ? Loc.F("Feeding {0} test cases through your circuit.", total)
+            : Loc.F("Feeding all {0} input combinations through your circuit.", total));
 
         // Big tests (animated shaders) reveal several cases per step so a run stays a couple of seconds long.
         int batch = Math.Max(1, (int)Math.Ceiling(total / 80.0));

@@ -129,12 +129,8 @@ public static class Achievements
             }
             if (level.Spec is not { } spec) return false;
             var e = new Evaluator(circuit, level);
-            int n = level.Inputs.Length;
-            for (int r = 0; r < 1 << n; r++)
-            {
-                var row = Evaluator.Row(r, n);
+            foreach (var row in level.TestRows())
                 if (!spec(row).AsSpan().SequenceEqual(e.Run(row))) return false;
-            }
             return !e.HasCycle;
         }
         catch

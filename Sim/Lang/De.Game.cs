@@ -109,6 +109,7 @@ static partial class De_
         ["Running your shader once for each of the 64 pixels."] = "Dein Shader läuft einmal für jedes der 64 Pixel.",
         ["Running tests"] = "Tests laufen",
         ["Feeding all {0} input combinations through your circuit."] = "Alle {0} Eingangskombinationen laufen durch deine Schaltung.",
+        ["Feeding {0} test cases through your circuit."] = "{0} Testfälle laufen durch deine Schaltung.",
         ["All {0} cases pass"] = "Alle {0} Fälle bestanden",
         ["{0} of {1} cases pass"] = "{0} von {1} Fällen bestanden",
         ["Mismatched pixels are outlined in red. The board now shows the first one:"] = "Falsche Pixel sind rot umrandet. Die Platine zeigt jetzt das erste davon:",

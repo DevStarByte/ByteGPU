@@ -7,8 +7,8 @@ using ByteGPU.Sim;
 namespace ByteGPU.UI;
 
 /// <summary>
-/// Every input combination with the wanted and actual outputs. The row matching the
-/// inputs currently toggled on the board is highlighted; failing rows are tinted.
+/// Input rows (every combination, or a level's test cases) with the wanted and actual outputs. The row
+/// matching the inputs currently toggled on the board is highlighted; failing rows are tinted.
 /// </summary>
 public sealed class TruthTable : Control
 {
@@ -16,7 +16,7 @@ public sealed class TruthTable : Control
 
     string[] inputs = [], outputs = [];
     bool[][] ins = [], want = [], got = [];
-    int liveRow = -1;
+    bool[]? liveInputs;
     /// <summary>No spec to compare against (chip workshop): just inputs and what the board outputs.</summary>
     bool resultsOnly;
 
@@ -52,10 +52,11 @@ public sealed class TruthTable : Control
     }
     int resultsUpTo = int.MaxValue;
 
-    public int LiveRow
+    /// <summary>The inputs toggled on the board; their row is highlighted (if the table has one).</summary>
+    public bool[]? LiveInputs
     {
-        get => liveRow;
-        set { liveRow = value; InvalidateVisual(); }
+        get => liveInputs;
+        set { liveInputs = value; InvalidateVisual(); }
     }
 
     static readonly Typeface MonoFace = new(Tokens.Mono, FontStyle.Normal, FontWeight.Medium);
@@ -116,6 +117,7 @@ public sealed class TruthTable : Control
             }
         }
         double markX = x + 6;
+        int liveRow = liveInputs is { } live ? Array.FindIndex(ins, r => r.AsSpan().SequenceEqual(live)) : -1;
         ctx.FillRectangle(Tokens.BorderDefault, new Rect(0, HeaderH - 3, width, 1));
         var sep = new Pen(Tokens.BorderSubtle, 1);
         foreach (var gx in groupStarts.Skip(1))

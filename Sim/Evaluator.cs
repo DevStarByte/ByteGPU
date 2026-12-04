@@ -219,11 +219,23 @@ public sealed class Evaluator
         return v;
     }
 
-    /// <summary>Every input combination for the level, in binary counting order (input 0 is the low bit).</summary>
-    public static bool[] Row(int row, int inputCount)
+    /// <summary>Input row number <paramref name="row"/> in binary counting order (input 0 is the low bit).</summary>
+    public static bool[] Row(long row, int inputCount)
     {
         var v = new bool[inputCount];
         for (int i = 0; i < inputCount; i++) v[i] = ((row >> i) & 1) == 1;
         return v;
+    }
+
+    /// <summary>Every input combination, in binary counting order.</summary>
+    public static bool[][] AllRows(int inputCount) =>
+        Enumerable.Range(0, 1 << inputCount).Select(r => Row(r, inputCount)).ToArray();
+
+    /// <summary>The row number of a set of input values (the inverse of <see cref="Row"/>).</summary>
+    public static long RowOf(bool[] inputs)
+    {
+        long row = 0;
+        for (int i = 0; i < inputs.Length; i++) if (inputs[i]) row |= 1L << i;
+        return row;
     }
 }

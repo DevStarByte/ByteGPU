@@ -542,9 +542,9 @@ public static class Overlays
         }
         else
         {
-            int n = level.Inputs.Length, total = 1 << n;
             var ev = new Evaluator(board, level);
-            var rows = Enumerable.Range(0, total).Select(r => Evaluator.Row(r, n)).ToArray();
+            var rows = level.Spec is not null ? level.TestRows() : Evaluator.AllRows(level.Inputs.Length);
+            int total = rows.Length;
             var got = rows.Select(r => ev.Run(r)).ToArray();
             if (level.Spec is { } spec)
             {

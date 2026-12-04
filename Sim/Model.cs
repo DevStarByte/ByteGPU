@@ -133,6 +133,11 @@ public sealed class Level
     public bool Story { get; init; }
     /// <summary>Clocked levels are tested tick by tick instead of with a truth table.</summary>
     public SequenceTest? Sequence { get; init; }
+    /// <summary>
+    /// Levels with too many inputs to try every combination: the input rows to test (input 0 is the low
+    /// bit, as in <see cref="Evaluator.Row(long, int)"/>). Null tests every combination.
+    /// </summary>
+    public long[]? Cases { get; init; }
     /// <summary>Lessons: "Basics" (the tutorial that opens the contract board) or a later chapter.</summary>
     public string Chapter { get; init; } = "Basics";
 
@@ -140,6 +145,14 @@ public sealed class Level
     /// <summary>Shader levels: inputs beyond X0..Y2 are the frame number, so 9 inputs make 8 frames.</summary>
     public int Frames => Screen ? 1 << Math.Max(0, Inputs.Length - 6) : 1;
     public bool HasTests => Spec is not null || Sequence is not null;
+    /// <summary>Tested on a chosen list of cases rather than every input combination.</summary>
+    public bool IsSampled => Cases is not null;
+
+    /// <summary>The input rows a truth-table test feeds through the board: <see cref="Cases"/>, or every combination.</summary>
+    public bool[][] TestRows() =>
+        Cases is { } cases
+            ? cases.Select(r => Evaluator.Row(r, Inputs.Length)).ToArray()
+            : Evaluator.AllRows(Inputs.Length);
 
     /// <summary>Sidebar group the level is listed under.</summary>
     public string Section => Kind switch
