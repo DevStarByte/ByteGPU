@@ -98,8 +98,8 @@ jobs:
           | | Installer | No install |
           |---|---|---|
           | **Windows** | [ByteGPU-win-x64-Setup.exe]($dl/ByteGPU-win-x64-Setup.exe) | [Portable.zip]($dl/ByteGPU-win-x64-Portable.zip) |
-          | **macOS (Apple Silicon)** | [ByteGPU-osx-arm64-Setup.pkg]($dl/ByteGPU-osx-arm64-Setup.pkg) | [Portable.zip]($dl/ByteGPU-osx-arm64-Portable.zip) |
-          | **macOS (Intel)** | [ByteGPU-osx-x64-Setup.pkg]($dl/ByteGPU-osx-x64-Setup.pkg) | [Portable.zip]($dl/ByteGPU-osx-x64-Portable.zip) |
+          | **macOS (Apple Silicon)** | [ByteGPU-osx-arm64.dmg]($dl/ByteGPU-osx-arm64.dmg) · [Setup.pkg]($dl/ByteGPU-osx-arm64-Setup.pkg) | [Portable.zip]($dl/ByteGPU-osx-arm64-Portable.zip) |
+          | **macOS (Intel)** | [ByteGPU-osx-x64.dmg]($dl/ByteGPU-osx-x64.dmg) · [Setup.pkg]($dl/ByteGPU-osx-x64-Setup.pkg) | [Portable.zip]($dl/ByteGPU-osx-x64-Portable.zip) |
           | **Linux** | [ByteGPU-linux-x64.AppImage]($dl/ByteGPU-linux-x64.AppImage) | Arch: \`sudo pacman -S bytegpu\` from [devstarbyte] |
 
           Installed copies update themselves. The .nupkg and releases.*.json files are for the updater.

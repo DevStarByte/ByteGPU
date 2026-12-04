@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400">
+  <!-- Background of the macOS .dmg window: the ByteGPU board (BgBase, its 24/120 grid, a live wire between two
+       chip sockets). Finder puts the app icon at (170,196) and the Applications link at (470,196)
+       on top of it (see dmg-settings.py); their labels fall on the plates under the sockets. Rendered to
+       dmg-background.png / @2x.png by render-dmg-background.sh; the PNGs are committed so the macOS build
+       needs no SVG tools. -->
+  <defs>
+    <pattern id="minor" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M24 0 V24 H0" fill="none" stroke="#6FA8D3" stroke-opacity="0.045" stroke-width="1"/>
+    </pattern>
+    <pattern id="major" width="120" height="120" patternUnits="userSpaceOnUse" x="50" y="16">
+      <path d="M120 0 V120 H0" fill="none" stroke="#00E5FF" stroke-opacity="0.12" stroke-width="1"/>
+    </pattern>
+    <radialGradient id="vignette" cx="50%" cy="48%" r="70%">
+      <stop offset="60%" stop-color="#080B10" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#080B10" stop-opacity="0.85"/>
+    </radialGradient>
+    <filter id="glow" x="-20%" y="-50%" width="140%" height="200%">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+  </defs>
+
+  <rect width="640" height="400" fill="#080B10"/>
+  <rect width="640" height="400" fill="url(#minor)"/>
+  <rect width="640" height="400" fill="url(#major)"/>
+  <rect width="640" height="400" fill="url(#vignette)"/>
+
+  <!-- title -->
+  <text x="320" y="56" text-anchor="middle" font-family="Rajdhani" font-weight="700" font-size="30"
+        letter-spacing="6" fill="#00E5FF">BYTEGPU</text>
+  <text x="320" y="78" text-anchor="middle" font-family="Rajdhani" font-weight="500" font-size="14"
+        letter-spacing="1.5" fill="#8A9AAB">BUILD A GRAPHICS CHIP FROM A SINGLE NAND GATE</text>
+
+  <g>
+    <path d="M114.0 134 H226.0 L238.0 146 V268 L226.0 280 H114.0 L102.0 268 V146 Z" fill="#101720" stroke="#2A3B4F" stroke-width="1"/>
+    <g stroke="#1677FF" stroke-width="2" stroke-opacity="0.55" stroke-linecap="square"><path d="M126 125 V133"/><path d="M126 281 V289"/><path d="M148 125 V133"/><path d="M148 281 V289"/><path d="M170 125 V133"/><path d="M170 281 V289"/><path d="M192 125 V133"/><path d="M192 281 V289"/><path d="M214 125 V133"/><path d="M214 281 V289"/><path d="M93.0 163 H101.0"/><path d="M239.0 163 H247.0"/><path d="M93.0 185 H101.0"/><path d="M239.0 185 H247.0"/><path d="M93.0 207 H101.0"/><path d="M239.0 207 H247.0"/><path d="M93.0 229 H101.0"/><path d="M239.0 229 H247.0"/></g>
+    <path d="M102.0 160 V146 L114.0 134 H128.0 M212.0 134 H226.0 L238.0 146 V160 M238.0 254 V268 L226.0 280 H212.0 M128.0 280 H114.0 L102.0 268 V254" fill="none" stroke="#00E5FF" stroke-width="2" stroke-linejoin="miter"/>
+  </g>
+
+  <g>
+    <path d="M414.0 134 H526.0 L538.0 146 V268 L526.0 280 H414.0 L402.0 268 V146 Z" fill="#101720" stroke="#2A3B4F" stroke-width="1"/>
+    <g stroke="#1677FF" stroke-width="2" stroke-opacity="0.55" stroke-linecap="square"><path d="M426 125 V133"/><path d="M426 281 V289"/><path d="M448 125 V133"/><path d="M448 281 V289"/><path d="M470 125 V133"/><path d="M470 281 V289"/><path d="M492 125 V133"/><path d="M492 281 V289"/><path d="M514 125 V133"/><path d="M514 281 V289"/><path d="M393.0 163 H401.0"/><path d="M539.0 163 H547.0"/><path d="M393.0 185 H401.0"/><path d="M539.0 185 H547.0"/><path d="M393.0 207 H401.0"/><path d="M539.0 207 H547.0"/><path d="M393.0 229 H401.0"/><path d="M539.0 229 H547.0"/></g>
+    <path d="M402.0 160 V146 L414.0 134 H428.0 M512.0 134 H526.0 L538.0 146 V160 M538.0 254 V268 L526.0 280 H512.0 M428.0 280 H414.0 L402.0 268 V254" fill="none" stroke="#00E5FF" stroke-width="2" stroke-linejoin="miter"/>
+  </g>
+
+  <!-- the live wire: glow, trace, flowing signal dots, pads at both pins -->
+  <path d="M247 207 H306 L328 185 H392" fill="none" stroke="#00E5FF" stroke-opacity="0.35" stroke-width="8" stroke-linejoin="round" filter="url(#glow)"/>
+  <path d="M247 207 H306 L328 185 H392" fill="none" stroke="#00E5FF" stroke-width="2" stroke-linejoin="miter"/>
+  <g fill="#E6EEF5"><circle cx="262" cy="207" r="2.2"/><circle cx="284" cy="207" r="2.2"/><circle cx="317" cy="196.0" r="2.2"/><circle cx="350" cy="185" r="2.2"/><circle cx="372" cy="185" r="2.2"/></g>
+  <rect x="243" y="203" width="8" height="8" fill="#00E5FF"/>
+  <path d="M385 179 L393 185 L385 191" fill="none" stroke="#00E5FF" stroke-width="2"/>
+
+  <!-- hint -->
+  <text x="320" y="352" text-anchor="middle" font-family="Rajdhani" font-weight="600" font-size="15"
+        letter-spacing="2" fill="#5F6F82">DRAG BYTEGPU ONTO APPLICATIONS TO INSTALL</text>
+</svg>
