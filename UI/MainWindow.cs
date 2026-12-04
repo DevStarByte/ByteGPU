@@ -184,6 +184,7 @@ public sealed class MainWindow : Window
     {
         SwitchTo(title);
         title.Show();
+        DiscordPresence.Set("In the menus");
     }
 
     void ShowNewChip() => PushOverlay(Overlays.NewChip(save,
@@ -243,6 +244,7 @@ public sealed class MainWindow : Window
         careerMode = mode;
         SwitchTo(career);
         career.Show(mode);
+        DiscordPresence.Set("In the menus");
     }
 
     void ShowBrief(Level contract)
@@ -289,6 +291,7 @@ public sealed class MainWindow : Window
         if (level.Kind == LevelKind.Contract && AskCompanyFirst(() => Play(level))) return;
         SwitchTo(game);
         game.Open(level);
+        DiscordPresence.Set($"Building {level.Title}");
     }
 
     // ---------- overlays ----------
