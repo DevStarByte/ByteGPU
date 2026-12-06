@@ -1,5 +1,12 @@
 # ByteGPU
 
+![.NET 11](https://img.shields.io/badge/.NET-11-512BD4?style=flat-square&logo=dotnet&logoColor=white)
+![C#](https://img.shields.io/badge/language-C%23-239120?style=flat-square)
+![Avalonia 12](https://img.shields.io/badge/UI-Avalonia%2012-8B44AC?style=flat-square)
+![OpenAL](https://img.shields.io/badge/audio-OpenAL%20%28Silk.NET%29-555555?style=flat-square)
+![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20macOS-1677FF?style=flat-square)
+![License](https://img.shields.io/badge/license-PolyForm%20Strict%201.0.0-FF3B55?style=flat-square)
+
 A logic-circuit puzzle game: start with a single NAND gate, build your own chips, then take contracts wiring up smart fridges, drones and finally a GPU.
 
 Built with C#, .NET 11 and [Avalonia](https://avaloniaui.net).
